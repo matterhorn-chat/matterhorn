@@ -10,6 +10,7 @@ import           Matterhorn.Prelude
 import qualified Brick as B
 import           Control.Monad.Trans.Except ( runExceptT )
 import qualified Control.Exception as E
+import           Data.IORef (newIORef, readIORef, writeIORef)
 import qualified Graphics.Vty as Vty
 import qualified Graphics.Vty.CrossPlatform as Vty
 import qualified Graphics.Vty.UnicodeWidthTable.Install as Vty
@@ -116,11 +117,18 @@ runMatterhorn :: Options -> Config -> IO ChatState
 runMatterhorn opts config = do
     setupCpuUsage config
     setupCharWidthMap config
+    (st, loginVty) <- setupState (vtyBuilder config) (optLogLocation opts) config
 
-    let builder = vtyBuilder config
+    useLoginVty <- newIORef True
+    let builder = do
+            useLogin <- readIORef useLoginVty
+            if useLogin
+               then do
+                   writeIORef useLoginVty False
+                   return loginVty
+               else vtyBuilder config
 
-    (st, vty) <- setupState builder (optLogLocation opts) config
-    finalSt <- B.customMain vty builder (Just $ st^.csResources.crEventQueue) app st
+    finalSt <- B.customMain (Just builder) (Just $ st^.csResources.crEventQueue) app st
 
     case st^.csResources.crSpellChecker of
         Nothing -> return ()
